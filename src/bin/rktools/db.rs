@@ -1,32 +1,25 @@
 use std::fs::File;
 
 use memmap2::Mmap;
-use rkusb::{RkDevice, RkUsbType, image::BootImage};
+use rkusb::RkDevice;
+
+use crate::common;
 
 #[derive(clap::Args)]
 pub struct Args {
     #[arg(help = "The image file path, eg: rk3588_spl_loader_v1.19.113.bin")]
     path: String,
-}
-
-fn select_device<T: rusb::UsbContext>(usb_ctx: T) -> rusb::Result<Option<rusb::Device<T>>> {
-    for dev in usb_ctx.devices()?.iter() {
-        if let Some(RkUsbType::Maskrom) = RkUsbType::detect(&dev.device_descriptor()?) {
-            return Ok(Some(dev));
-        }
-    }
-    Ok(None)
+    #[arg(long, help = "Bus number of the device")]
+    bus: Option<u8>,
+    #[arg(long, help = "Address of the device")]
+    addr: Option<u8>,
 }
 
 pub fn exec(usb_ctx: rusb::Context, args: &Args) -> Result<(), Box<dyn std::error::Error>> {
-    let Some(device) = select_device(usb_ctx)? else {
-        eprintln!("No device found");
-        return Ok(());
-    };
-    let mut device = RkDevice::open(&device)?;
-
+    let selected_device = common::select_device_by_bus_addr(usb_ctx, args.bus, args.addr)?;
+    let mut device = RkDevice::open(&selected_device)?;
     let file = File::open(&args.path)?;
     let mmap = unsafe { Mmap::map(&file)? };
-    device.download_boot(BootImage::new(&mmap[..]))?;
+    device.download_boot(rkusb::image::BootImage::new(&mmap[..]))?;
     Ok(())
 }
